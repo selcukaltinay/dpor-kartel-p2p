@@ -57,7 +57,8 @@ def need_seats(K, full_seats=None):
 def bft_class(k, K, full_seats=None):
     """Kartelin oy gücü: 'tam' (kendi bloklarını tek başına kesinleştirir), 'veto', 'zayıf'."""
     if k >= need_seats(K, full_seats): return 'tam'
-    if 3 * k >= K: return 'veto'
+    # Veto: kalan dürüst düğümler kesinleşme için gereken oy sayısına ulaşamaz (k > K - q)
+    if k > K - need_seats(K, full_seats): return 'veto'
     return 'zayıf'
 
 
@@ -357,6 +358,37 @@ def run_ek(p):
             t = thresholds(q, k=k)
             out['rth09_variants'].append(dict(rule=rule, k=k, rinf=r_inf(q, k, p['K'], p['S']),
                                               L=t['L'], dR=t['dR'], hmax=1 - t['dR']))
+    # R_set = 0,9'da görevden alınan üyenin itibarı yüksek kalabilir (0,86): Cournot kazancını korursa
+    out['rth09_piO_cournot'] = []
+    for k in range(2, p['K'] + 1):
+        t = thresholds(dict(p, rth=0.9, piO_rule='cournot'), k=k)
+        out['rth09_piO_cournot'].append(dict(k=k, d0=t['d0'], dR=t['dR'], hmax=1 - t['dR']))
+    out['stochastic_expel'] = stochastic_expel(p)
+    return out
+
+
+def stochastic_expel(p):
+    """(3) beklenen itibarı verir. c_e < 1 iken teslimat kanıtı her turda c_e olasılığıyla
+    sansürlenir; o turun puanı s = (1 - omega)(K - k)/(K - 1) eşiğin altındaysa ve lambda küçükse
+    itibar o turda eşiğin altına iner. Görevden alma geometrik dağılımlı bir gecikmeyle gerçekleşir."""
+    K, S, V = p['K'], p['S'], p['V']; b = b_of(p); out = []
+    for k in range(2, K + 1):
+        kl = k - 1
+        if kl >= need_seats(K, p.get('full_seats')): continue  # deterministik durum, temel analizde
+        cp = (kl / K) ** S
+        s_cens = (1 - p['omega']) * (K - k) / (K - 1)
+        r_after = p['lam'] * r_inf(p, k, K, S) + (1 - p['lam']) * s_cens
+        if r_after >= p['rth'] or cp <= 0: 
+            out.append(dict(k=k, cp=cp, expel=False)); continue
+        th = censor_eff(k, K, S, p['theta'])
+        c = cartel(p, b, k, th); piK = c['pi']; piD = deviation(p, b, k, th, c['QK'])
+        piN = cournot(p, b, k, 0.0)['pi']; d0 = (piD - piK) / (piD - piN)
+        def g(d):
+            x = d * (1 - cp)
+            dev = piD + V + d * (piN + V) / (1 - x)  # görevden alındıktan sonra pi_E = 0
+            return (piK + V) / (1 - d) - dev
+        dR = min(d0, solve_delta(g))
+        out.append(dict(k=k, cp=cp, expel=True, mean_delay=1 / cp, hmax0=1 - d0, hmax=1 - dR))
     return out
 
 
