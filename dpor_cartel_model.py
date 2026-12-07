@@ -230,7 +230,16 @@ def qlearning(p, runs=10, iters=400000, seed=1):
     c = cartel(pp, b, 2, 0.0); n = cournot(pp, b, 2, 0.0)
     pc = pp['pf'] + c['m']; pn = pp['pf'] + n['m']
     deltas = [(x - pn) / (pc - pn) for x in prices]
-    return dict(prices=prices, p_cournot=pn, p_cartel=pc,
+    # Ayrık eylem kümesindeki (15 düzey) saf strateji Nash dengeleri: öğrenilen fiyat
+    # sürekli Cournot'nun yanı sıra bu dengeyle de karşılaştırılır.
+    nash = []
+    for i in range(nA):
+        for j in range(nA):
+            u1, u2, mm = profit(i, j)
+            if all(profit(x, j)[0] <= u1 + 1e-12 for x in range(nA)) and \
+               all(profit(i, x)[1] <= u2 + 1e-12 for x in range(nA)):
+                nash.append(dict(q1=grid[i], q2=grid[j], price=pp['pf'] + mm))
+    return dict(prices=prices, p_cournot=pn, p_cartel=pc, grid_nash=nash,
                 mean_price=sum(prices) / runs, mean_Delta=sum(deltas) / runs,
                 min_Delta=min(deltas), max_Delta=max(deltas))
 
