@@ -47,18 +47,25 @@ def margin(p, b, Q):
 
 
 # ---------------- Kısmi kartel ve BFT ----------------
-def bft_class(k, K):
-    """Kartelin oy gücü: 'tam' (>= 2/3), 'veto' (>= 1/3), 'zayıf' (< 1/3)."""
-    if 3 * k >= 2 * K: return 'tam'
+def need_seats(K, full_seats=None):
+    """Kartelin kendi bloklarını dürüst oy olmadan kesinleştirmesi için gereken koltuk.
+    Temel: tüm K düğümün (önerici dahil) üçte ikisi -> ceil(2K/3).
+    Zhao ve ark. metnindeki 'diğer düğümlerin 2/3N-1'inden fazlası' okumasında K = 6 için 5."""
+    return full_seats if full_seats else math.ceil(2 * K / 3)
+
+
+def bft_class(k, K, full_seats=None):
+    """Kartelin oy gücü: 'tam' (kendi bloklarını tek başına kesinleştirir), 'veto', 'zayıf'."""
+    if k >= need_seats(K, full_seats): return 'tam'
     if 3 * k >= K: return 'veto'
     return 'zayıf'
 
 
-def censor_eff(k, K, S, theta):
+def censor_eff(k, K, S, theta, full_seats=None):
     """Etkin sansür. >= 2/3 kartel dürüst blokları onaylamayarak tam kontrol sağlar;
     aksi hâlde teklif S slotun tamamında kartel önericisine denk gelirse gecikir
     (önerici sırası kartel açısından rastgele; sabit sırada bu bir üst sınırdır)."""
-    if 3 * k >= 2 * K:
+    if k >= need_seats(K, full_seats):
         return theta
     return theta * (k / K) ** S
 
@@ -67,7 +74,10 @@ def censor_eff(k, K, S, theta):
 def setup(p, b, k, th_eff):
     """k kartel üyesi; K-k dürüst delege fiyat alıcıdır ve tüm kapasitesini teklif eder."""
     qd = p['QD'] / p['K']
-    Q_fringe = (1 - th_eff) * p['N'] * p['qO'] + (p['K'] - k) * qd
+    if p.get('censor_all'):   # dürüst denetim düğümlerinin teklifleri de sansürlenebilir
+        Q_fringe = (1 - th_eff) * (p['N'] * p['qO'] + (p['K'] - k) * qd)
+    else:                     # temel: yalnız küçük üreticiler sansürlenir
+        Q_fringe = (1 - th_eff) * p['N'] * p['qO'] + (p['K'] - k) * qd
     A = p['pg'] - p['pf'] - b * Q_fringe
     return qd, Q_fringe, A
 
@@ -106,11 +116,14 @@ def welfare(p, Q, m):
 
 # ---------------- İtibar dinamiği ----------------
 def r_inf(p, k, K, S):
-    """Sapanın uzun dönem itibarı. Kartel sapana s_peer = 0 verir, dürüst delegeler 1 verir.
-    Nesnel kanıt kartel bloklarında sansürlenebilir (evidence_forced=True ise sansürlenemez)."""
+    """Sapanın uzun dönem itibarı. Cezayı sapan dışındaki k-1 sadık üye uygular:
+    bunlar sapana s_peer = 0 verir, dürüst delegeler 1 verir. Sapanın teslimat kanıtını
+    sansürleyebilmek için sadık üyelerin (k-1) üçte ikiyi tutması gerekir
+    (evidence_forced=True ise kanıt sansürlenemez)."""
     rule = p.get('rcn_rule', 'oran')
-    if rule == 'esik':      # R_cn = 0 yalnızca kartel >= 2/3 ise
-        peer = 0.0 if 3 * k >= 2 * K else 1.0
+    kl = k - 1                # sadık üyeler (cezalandıran koalisyon)
+    if rule == 'esik':      # R_cn = 0 yalnızca sadık üyeler >= 2/3 ise
+        peer = 0.0 if kl >= need_seats(K, p.get('full_seats')) else 1.0
     elif rule == 'nesnel':  # R_cn manipüle edilemez
         peer = 1.0
     else:                   # temel: kartel payı kadar düşük akran puanı
@@ -118,7 +131,7 @@ def r_inf(p, k, K, S):
     if p.get('evidence_forced'):
         cens_evidence = 0.0
     else:
-        cens_evidence = 1.0 if 3 * k >= 2 * K else (k / K) ** S
+        cens_evidence = 1.0 if kl >= need_seats(K, p.get('full_seats')) else (kl / K) ** S
     obj = 1 - cens_evidence
     return p['omega'] * obj + (1 - p['omega']) * peer
 
@@ -145,7 +158,7 @@ def thresholds(p, k=None, lam=None, V=None, keep_censor_in_punish=False, targete
     b = b_of(p); K = p['K']; k = K if k is None else k
     lam = p['lam'] if lam is None else lam; V = p['V'] if V is None else V
     if k < 2: return dict(d0=None, dR=None, L=None)
-    th = censor_eff(k, K, p['S'], p['theta'])
+    th = censor_eff(k, K, p['S'], p['theta'], p.get('full_seats'))
     c = cartel(p, b, k, th); piK = c['pi']
     piD = deviation(p, b, k, th, c['QK'])
     piN = cournot(p, b, k, th if keep_censor_in_punish else 0.0)['pi']
@@ -168,9 +181,9 @@ def thresholds(p, k=None, lam=None, V=None, keep_censor_in_punish=False, targete
 
 
 # ---------------- Seçim şeması ve sıralama kuralı ----------------
-def control_prob(pool, K, c):
-    """Rastgele seçimde, c üyeli kartelin K koltuğun en az üçte ikisini kazanma olasılığı."""
-    need = math.ceil(2 * K / 3)
+def control_prob(pool, K, c, full_seats=None):
+    """Rastgele seçimde, c üyeli kartelin tam kontrol için gereken koltuğu kazanma olasılığı."""
+    need = need_seats(K, full_seats)
     return sum(math.comb(c, j) * math.comb(pool - c, K - j)
                for j in range(need, min(c, K) + 1)) / math.comb(pool, K)
 
@@ -303,6 +316,21 @@ def run_ek(p):
             t = thresholds(q, k=k)
             out['rcn_variants'].append(dict(rule=rule, k=k, rinf=r_inf(q, k, p['K'], p['S']),
                                             L=t['L'], d0=t['d0'], dR=t['dR'], hmax=1 - t['dR']))
+    # Sansür kapsamı duyarlılığı: tüm kartel dışı satıcılar sansürlenebilir
+    out['censor_all'] = []
+    for k in range(2, p['K'] + 1):
+        th = censor_eff(k, p['K'], p['S'], p['theta']); q = dict(p, censor_all=True); bb = b_of(q)
+        c = cartel(q, bb, k, th); t = thresholds(q, k=k)
+        out['censor_all'].append(dict(k=k, price=q['pf'] + c['m'], hmax=1 - t['dR']))
+    # Zhao ve ark. kesinleşme kuralının harfiyen okunuşu: K = 6 için tam kontrol 5 koltuk
+    q = dict(p, full_seats=5); bq = b_of(q)
+    out['zhao_literal'] = dict(partial=[], control_prob=[])
+    for k in range(2, p['K'] + 1):
+        th = censor_eff(k, p['K'], p['S'], p['theta'], 5); c = cartel(q, bq, k, th); t = thresholds(q, k=k)
+        out['zhao_literal']['partial'].append(dict(k=k, theta_eff=th, price=q['pf'] + c['m'],
+                                                   rinf=r_inf(q, k, p['K'], p['S']), L=t['L'], hmax=1 - t['dR']))
+    out['zhao_literal']['control_prob'] = [dict(cartel_size=c, prob=control_prob(p['pool'], p['K'], c, 5))
+                                           for c in [5, 10, 15, 20]]
     out['piO_cournot'] = []
     for k in range(4, p['K'] + 1):
         t = thresholds(dict(p, piO_rule='cournot'), k=k)
