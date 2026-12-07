@@ -26,7 +26,7 @@ Tam çalıştırma, Q-öğrenme deneyi ve eşleşme simülasyonu dahil yaklaşı
 | `control_prob` | Rastgele seçimde üçte iki kontrol olasılığı | Bölüm III-D |
 | `ranking` | Sıralama kuralı eşiği | Bölüm III-E |
 | `sensitivity` | Duyarlılık analizi | Bölüm IV-A, Tablo III |
-| `ek.rcn_variants`, `ek.rth`, `ek.piO_cournot` | R_cn, itibar eşiği ve görevden alınma sonrası kâr varsayımları | Bölüm IV-A |
+| `ek.rcn_variants`, `ek.rth`, `ek.rth09_variants`, `ek.piO_cournot` | R_cn, itibar eşiği (Zhao ve ark. R_set = 0,9 dahil) ve görevden alınma sonrası kâr varsayımları | Bölüm IV-A |
 | `qlearning` | Öğrenen ajanlarla deney | Bölüm IV-B |
 | `ek.zhao_market` | Zhao ve ark. eşleşme kuralı simülasyonu (itibar paylı ve ara değer fiyatı) | Bölüm IV-C, Tablo IV |
 

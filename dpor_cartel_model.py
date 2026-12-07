@@ -26,7 +26,7 @@ P_NIHAI = dict(
     theta=0.30,   # kartelin hedeflediği genel sansür oranı (tespit sınırı)
     V=0.10,       # delegelik getirisi, işlem ücretleri (EUR/tur)
     S=4,          # kapı kapanışına kadar geçen blok (slot) sayısı
-    rth=0.5,      # delegelik itibar eşiği (r0 = 1)
+    rth=0.5,      # görevden alma eşiği (r0 = 1); Zhao ve ark. R_set = 0,9 kullanır, 0,5 muhafazakâr seçimdir
     omega=0.30,   # itibarda nesnel (sayaç verisine dayalı) bileşenin ağırlığı
     lam=0.05,     # itibar hafızası; 0,05 -> L = 1 (Zhao ve ark. ceza hızı)
     evidence_forced=False,  # True: teslimat kanıtı sansürlenemez (zorunlu dahil etme)
@@ -308,10 +308,18 @@ def run_ek(p):
         t = thresholds(dict(p, piO_rule='cournot'), k=k)
         out['piO_cournot'].append(dict(k=k, d0=t['d0'], dR=t['dR'], hmax=1 - t['dR']))
     out['rth'] = []
-    for rth in [0.2, 0.3, 0.4, 0.5, 0.6, 0.7]:
-        for k in [4, 6]:
+    for rth in [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.9]:
+        for k in range(2, p['K'] + 1):
             t = thresholds(dict(p, rth=rth), k=k)
-            out['rth'].append(dict(rth=rth, k=k, L=t['L'], dR=t['dR'], d0=t['d0']))
+            out['rth'].append(dict(rth=rth, k=k, L=t['L'], dR=t['dR'], d0=t['d0'], hmax=1 - t['dR']))
+    # Zhao ve ark. eşiği R_set = 0,9 ile R_cn varsayımları
+    out['rth09_variants'] = []
+    for rule in ['oran', 'esik', 'nesnel']:
+        q = dict(p, rth=0.9, rcn_rule=rule)
+        for k in range(2, p['K'] + 1):
+            t = thresholds(q, k=k)
+            out['rth09_variants'].append(dict(rule=rule, k=k, rinf=r_inf(q, k, p['K'], p['S']),
+                                              L=t['L'], dR=t['dR'], hmax=1 - t['dR']))
     return out
 
 
